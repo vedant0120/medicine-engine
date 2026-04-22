@@ -1,0 +1,33 @@
+name: Price Scraping Pipeline
+on:
+  schedule:
+    - cron: '0 18 1 * *'     # Monthly 1st (NPPA)
+    - cron: '30 21 * * 0'    # Weekly Sunday (Jan Aushadhi)
+  workflow_dispatch:
+    inputs:
+      spider:
+        description: 'Spider to run'
+        required: true
+        type: choice
+        options: [nppa, janaushadhi]
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/scrapers/requirements.txt
+      - run: |
+          cd backend/scrapers
+          python -m scrapy crawl ${{ github.event.inputs.spider || 'nppa' }}_spider \
+            -s R2_BUCKET=${{ secrets.R2_BUCKET }} \
+            -s R2_ACCESS_KEY=${{ secrets.R2_ACCESS_KEY }} \
+            -s R2_SECRET_KEY=${{ secrets.R2_SECRET_KEY }} \
+            -s R2_ENDPOINT=${{ secrets.R2_ENDPOINT }}
+      - name: Trigger ingestion
+        run: |
+          curl -X POST "${{ secrets.API_URL }}/api/v1/admin/scrapers/${{ github.event.inputs.spider || 'nppa' }}/trigger" \
+            -H "Authorization: Bearer ${{ secrets.ADMIN_API_TOKEN }}"
